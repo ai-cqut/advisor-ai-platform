@@ -3,6 +3,7 @@ import test from "node:test";
 import { IntentRouter } from "../dist/routing/core/IntentRouter.js";
 import { IntentRouteDecision } from "../dist/routing/model/IntentRouteDecision.js";
 import { AgentContextPipeline } from "../dist/app/session/core/pipeline/AgentContextPipeline.js";
+import { isPureStudentDataQuery, shouldForceEducationRag } from "../dist/graph/helpers.js";
 
 test("intent router accepts strong document rules", () => {
   const decision = new IntentRouter().route("请根据知识库文档解释这个问题", ["retrieval", "search"]);
@@ -46,4 +47,11 @@ test("intent route decision exposes reason in event payload", () => {
   const payload = decision.toEventPayload();
   assert.equal(payload.reason, "llm_reason");
   assert.equal(payload.matched_by, "llm");
+});
+
+test("student data queries do not force education RAG", () => {
+  assert.equal(isPureStudentDataQuery("查询学生学号"), true);
+  assert.equal(shouldForceEducationRag("查询学生学号"), false);
+  assert.equal(isPureStudentDataQuery("查询学生管理制度"), false);
+  assert.equal(shouldForceEducationRag("查询学生管理制度"), true);
 });

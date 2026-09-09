@@ -5,6 +5,12 @@ import { OpenAIChatClient } from "../../openai/chat/core/client/OpenAIChatClient
 import type { OpenAIChatJsonSchema } from "../../openai/chat/completion/model/OpenAIChatJsonSchema.js";
 import type { ChatMessageDTO } from "../../common/model/ChatStreamRequest.js";
 import type { TaskPlan, TaskPlanInput, TaskPlanStep } from "../model/TaskPlan.js";
+import {
+  extractStudentKeyword,
+  hasKnowledgeQuery,
+  hasStudentDataRequest,
+  isPureStudentDataQuery
+} from "../../graph/helpers.js";
 
 export class TaskPlanner {
   constructor(private readonly config?: AgentConfig, private readonly chatClient?: OpenAIChatClient) {}
@@ -18,6 +24,9 @@ export class TaskPlanner {
       const messages = this.buildPromptMessages(input);
       const responseText = await this.collectPlanText(messages);
       const parsed = this.parsePlanText(responseText);
+      if (isPureStudentDataQuery(input.userQuery)) {
+        return fallback;
+      }
       return parsed ?? fallback;
     } catch {
       return fallback;
@@ -37,7 +46,28 @@ export class TaskPlanner {
 
     const education = /辅导员|学生|班主任|学校|学院|规章|制度|政策|教育|课程|培训|培养|核心素养/i.test(query);
     const realtime = /最新|今天|现在|近期|课程|培训|公开|资源|通知|官网|新闻|日期|星期/i.test(query);
-    if (available.has("rag_search") && (categories.has("retrieval") || preferred.includes("rag_search") || education || matched.includes("rag_search"))) {
+    const studentDataRequest = hasStudentDataRequest(query);
+    const knowledgeQuery = hasKnowledgeQuery(query);
+    const studentListTool = this.findStudentTool(available, "list_students");
+    if (studentDataRequest && studentListTool) {
+      const studentKeyword = extractStudentKeyword(query);
+      steps.push({
+        action: "call_tool",
+        toolName: studentListTool,
+        arguments: {
+          ...(studentKeyword ? { keyword: studentKeyword } : {}),
+          page: 0,
+          size: 10
+        },
+        reason: "先查询学生业务数据，使用学生 MCP 工具获取真实结果",
+        expectedOutcome: "得到学生信息或学生学号匹配结果",
+        sufficient: !knowledgeQuery
+      });
+    }
+    if (
+      available.has("rag_search") &&
+      (categories.has("retrieval") || preferred.includes("rag_search") || knowledgeQuery || (education && !studentDataRequest) || matched.includes("rag_search"))
+    ) {
       steps.push({
         action: "call_tool",
         toolName: "rag_search",
@@ -82,6 +112,13 @@ export class TaskPlanner {
       routeContext,
       source: "fallback"
     };
+  }
+
+  private findStudentTool(available: Map<string, OpenAIChatTool>, suffix: string): string | undefined {
+    for (const name of available.keys()) {
+      if (name === suffix || name.endsWith(`_${suffix}`)) return name;
+    }
+    return undefined;
   }
 
   prioritizeTools(tools: readonly OpenAIChatTool[], plan: TaskPlan | undefined): OpenAIChatTool[] {

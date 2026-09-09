@@ -18,6 +18,37 @@ test("task planner fallback creates a constrained retrieval plan", () => {
   assert.deepEqual(plan.routeContext.categories, ["retrieval"]);
 });
 
+test("task planner routes student data queries to the student MCP tool", () => {
+  const plan = new TaskPlanner().plan({
+    userQuery: "查询学生学号",
+    availableTools: [tool("rag_search"), tool("mcp_student_list_students")],
+    routeContext: { categories: ["student"] }
+  });
+  assert.equal(plan.mode, "plan_and_execute");
+  assert.deepEqual(plan.requiredTools, ["mcp_student_list_students"]);
+  assert.equal(plan.steps[0].toolName, "mcp_student_list_students");
+  assert.equal(plan.steps.some((step) => step.toolName === "rag_search"), false);
+  assert.equal(plan.steps[0].arguments.keyword, undefined);
+});
+
+test("task planner extracts a student number instead of sending the whole sentence as keyword", () => {
+  const plan = new TaskPlanner().plan({
+    userQuery: "请查询学号为 2023010101 的学生",
+    availableTools: [tool("mcp_student_list_students")],
+    routeContext: { categories: ["student"] }
+  });
+  assert.equal(plan.steps[0].arguments.keyword, "2023010101");
+});
+
+test("task planner combines student MCP and RAG for mixed queries", () => {
+  const plan = new TaskPlanner().plan({
+    userQuery: "查询学生列表，并根据学生管理制度给出建议",
+    availableTools: [tool("rag_search"), tool("mcp_student_list_students")],
+    routeContext: { categories: ["retrieval", "student"] }
+  });
+  assert.deepEqual(plan.requiredTools, ["mcp_student_list_students", "rag_search"]);
+});
+
 test("task planner defaults to direct generation when no tool is applicable", () => {
   const plan = new TaskPlanner().plan({
     userQuery: "你好",

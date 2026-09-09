@@ -1,6 +1,7 @@
 import type { OpenAIChatTool } from "../../../openai/chat/model/tool/OpenAIChatTool.js";
 import type { JsonObject } from "../../../common/json/types/JsonTypes.js";
 import { extractFirstUrl } from "../../../graph/helpers.js";
+import { hasStudentDataRequest } from "../../../graph/helpers.js";
 import type { ToolExplorerResult } from "../model/ToolExplorerResult.js";
 
 export class ToolExplorer {
@@ -19,6 +20,13 @@ export class ToolExplorer {
     if (routeCategories.has("retrieval")) routeNames.add("rag_search");
     if (routeCategories.has("search")) routeNames.add("web_search");
     if (routeCategories.has("memory_read") || routeCategories.has("memory_write")) routeNames.add("memory");
+    if (routeCategories.has("student") && hasStudentDataRequest(query)) {
+      const studentListTool = candidateTools.find((tool) => {
+        const name = tool.function.name;
+        return name === "list_students" || name.endsWith("_list_students");
+      });
+      if (studentListTool) routeNames.add(studentListTool.function.name);
+    }
 
     const plannedStep = this.selectPlannedStep(taskPlan, candidateTools, observations);
     if (plannedStep) {

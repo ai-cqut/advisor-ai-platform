@@ -76,3 +76,26 @@ test("tool explorer follows contextual student follow-up", () => {
   assert.equal(result.reason, "text_match");
   assert.equal(result.sufficient, true);
 });
+
+test("tool explorer maps student routes to the student MCP list tool", () => {
+  const explorer = new ToolExplorer();
+  const result = explorer.explore(
+    "查询学生学号",
+    [
+      {
+        type: "function",
+        function: { name: "rag_search", description: "search", parameters: {} },
+        meta: { readOnly: true }
+      },
+      {
+        type: "function",
+        function: { name: "mcp_student_list_students", description: "list students", parameters: {} },
+        meta: { readOnly: true }
+      }
+    ],
+    new Set(["student"])
+  );
+
+  assert.deepEqual(result.matchedTools, ["mcp_student_list_students"]);
+  assert.equal(result.reason, "route_match");
+});

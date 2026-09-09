@@ -4,6 +4,10 @@ import { PromptBuilder } from "../prompt/PromptBuilder.js";
 const URL_PATTERN = /https?:\/\/[^\s)>"]+/u;
 const RAG_PRIORITY_HINTS = new Set(["知识库", "资料", "文档", "根据", "出处", "辅导员", "学生"]);
 const REALTIME_HINTS = new Set(["天气", "实时", "今天", "明天", "新闻", "股价", "汇率", "比分", "最新", "现在", "目前"]);
+const KNOWLEDGE_QUERY_PATTERN = /知识库|文档|资料|制度|政策|规章|条例|办法|依据|理论|规范|指南/u;
+const STUDENT_DATA_PATTERN = /学生|学号|姓名|签到|考勤/u;
+const STUDENT_DATA_FIELD_PATTERN = /学号|姓名|签到|考勤|名单|列表|详情|信息|明细|记录|状态/u;
+const STUDENT_OPERATION_PATTERN = /查询|查找|获取|查看|列出|列表|详情|信息|明细|记录|情况|状态|有哪些|是谁|多少/u;
 
 export function stripSurrogates(text: string): string {
   if (!text) return text;
@@ -25,6 +29,9 @@ export function shouldForceEducationRag(query: string): boolean {
   const normalized = stripSurrogates(query).trim().toLowerCase();
   if (!normalized) return false;
   if ([...REALTIME_HINTS].some((key) => normalized.includes(key.toLowerCase()))) {
+    return false;
+  }
+  if (isPureStudentDataQuery(normalized)) {
     return false;
   }
   const educationHints = [
@@ -50,6 +57,28 @@ export function shouldForceEducationRag(query: string): boolean {
     "教育"
   ];
   return educationHints.some((hint) => normalized.includes(hint.toLowerCase()));
+}
+
+export function hasKnowledgeQuery(query: string): boolean {
+  return KNOWLEDGE_QUERY_PATTERN.test(stripSurrogates(query));
+}
+
+export function hasStudentDataRequest(query: string): boolean {
+  const normalized = stripSurrogates(query).trim();
+  if (!normalized || !STUDENT_DATA_PATTERN.test(normalized)) return false;
+  return STUDENT_DATA_FIELD_PATTERN.test(normalized) &&
+    (STUDENT_OPERATION_PATTERN.test(normalized) || /\b20\d{6,}\b/u.test(normalized));
+}
+
+export function isPureStudentDataQuery(query: string): boolean {
+  return hasStudentDataRequest(query) && !hasKnowledgeQuery(query);
+}
+
+export function extractStudentKeyword(query: string): string | undefined {
+  const normalized = stripSurrogates(query).trim();
+  const studentNo = normalized.match(/\b20\d{6,}\b/u)?.[0];
+  if (studentNo) return studentNo;
+  return normalized.match(/[“"]([^”"]+)[”"]/u)?.[1]?.trim() || undefined;
 }
 
 export function buildRagContextPrompt(items: readonly JsonObject[]): string {
