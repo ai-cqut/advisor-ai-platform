@@ -21,7 +21,7 @@ class AgentStreamResponseReaderTest {
           1000L);
 
   @Test
-  void read_shouldCollectAssistantTextAndForwardRawStream() throws Exception {
+  void read_shouldCollectAssistantTextAndForwardProtocolStream() throws Exception {
     String sse =
         "event:llm_data\n"
             + "data:{\"payload\":{\"text\":\"hello\"}}\n\n"
@@ -36,6 +36,38 @@ class AgentStreamResponseReaderTest {
 
     assertThat(result.getAssistantText()).isEqualTo("hello world");
     assertThat(output.toString(StandardCharsets.UTF_8)).isEqualTo(sse);
+  }
+
+  @Test
+  void read_shouldRejectInvalidOpenAiData() {
+    String sse =
+        "data:{\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n"
+            + "data:{invalid-json}\n\n"
+            + "data:[DONE]\n\n";
+
+    assertThatThrownBy(
+            () -> reader.read(streamOf(sse), null, 1001L, 1L, System.currentTimeMillis()))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("error event");
+  }
+
+  @Test
+  void read_shouldConvertOpenAiStreamToProtocolEvents() throws Exception {
+    String openAiSse =
+        "data:{\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n"
+            + "data:{\"choices\":[{\"delta\":{\"content\":\" world\"}}]}\n\n"
+            + "data:[DONE]\n\n";
+    ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+    ChatStreamProxyResult result =
+        reader.read(streamOf(openAiSse), output, 1001L, 1L, System.currentTimeMillis());
+
+    assertThat(result.getAssistantText()).isEqualTo("hello world");
+    assertThat(output.toString(StandardCharsets.UTF_8))
+        .isEqualTo(
+            "event:llm_data\ndata:{\"payload\":{\"text\":\"hello\"}}\n\n"
+                + "event:llm_data\ndata:{\"payload\":{\"text\":\" world\"}}\n\n"
+                + "event:sys_done\ndata:{}\n\n");
   }
 
   @Test

@@ -24,6 +24,41 @@ class SseEventParser {
     return SseEventBlock.parse(sseBlock).eventName();
   }
 
+  boolean isOpenAiDone(String sseBlock) {
+    return "[DONE]".equals(SseEventBlock.parse(sseBlock).dataJson());
+  }
+
+  boolean isCustomEvent(String sseBlock) {
+    String eventName = SseEventBlock.parse(sseBlock).eventName();
+    return !"message".equals(eventName);
+  }
+
+  boolean isOpenAiError(String sseBlock) {
+    SseEventBlock block = SseEventBlock.parse(sseBlock);
+    if (block.dataJson().isBlank()) {
+      return false;
+    }
+    try {
+      JsonNode node = objectMapper.readTree(block.dataJson());
+      return node.has("error");
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  boolean hasInvalidData(String sseBlock) {
+    SseEventBlock block = SseEventBlock.parse(sseBlock);
+    if (block.dataJson().isBlank() || "[DONE]".equals(block.dataJson())) {
+      return false;
+    }
+    try {
+      objectMapper.readTree(block.dataJson());
+      return false;
+    } catch (Exception e) {
+      return true;
+    }
+  }
+
   StreamEventRecord extractStreamEventRecord(String eventName, String sseBlock) {
     SseEventBlock block = SseEventBlock.parse(sseBlock);
     if (block.dataJson().isBlank()) {
@@ -67,6 +102,9 @@ class SseEventParser {
     try {
       JsonNode node = objectMapper.readTree(block.dataJson());
       String eventName = block.eventName();
+      if (!block.eventName().isBlank() && "message".equals(block.eventName())) {
+        return node.path("choices").path(0).path("delta").path("content").asText("");
+      }
       if ("llm_data".equals(eventName) || "llm_delta".equals(eventName)) {
         String text = node.path("payload").path("text").asText("");
         if (text.isBlank()) {

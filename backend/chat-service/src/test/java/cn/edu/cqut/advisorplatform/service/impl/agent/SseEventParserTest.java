@@ -25,6 +25,16 @@ class SseEventParserTest {
   }
 
   @Test
+  void extractDelta_shouldReadOpenAiCompletionChunk() {
+    String block =
+        """
+        data: {"choices":[{"delta":{"content":"hello"}}]}
+        """;
+
+    assertThat(parser.extractDelta(block)).isEqualTo("hello");
+  }
+
+  @Test
   void extractSources_shouldReadDerivedSourcesFromToolResult() {
     String block =
         """

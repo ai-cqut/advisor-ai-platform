@@ -35,6 +35,7 @@ class AgentPayloadBuilder {
     Map<String, Object> payload = new HashMap<>();
     payload.put("model", model);
     payload.put("messages", messages);
+    payload.put("stream", true);
     return objectMapper.writeValueAsString(payload);
   }
 

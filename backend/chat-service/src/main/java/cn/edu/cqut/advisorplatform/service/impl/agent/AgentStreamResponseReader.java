@@ -67,6 +67,9 @@ class AgentStreamResponseReader {
 
     validateDeltaCount(
         state.deltaCount().get(), state.sawDoneEvent(), state.sawErrorEvent(), startAt);
+    if (state.sawErrorEvent().get()) {
+      throw new BadRequestException("agent stream failed: error event");
+    }
     log.info(
         "agent_proxy done, deltas={}, answerLen={}, finishReason={}, sawDone={}, sawError={}, elapsedMs={}, transfer={}",
         state.deltaCount().get(),

@@ -2,11 +2,14 @@ package cn.edu.cqut.advisorplatform.service.impl.agent;
 
 import cn.edu.cqut.advisorplatform.entity.chat.SourceReference;
 import cn.edu.cqut.advisorplatform.entity.chat.StreamEventRecord;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 class AgentStreamEventCollector {
+
+  record CollectResult(ArrayDeque<String> protocolEvents, int deltaCount) {}
 
   private static final int DEBUG_PREVIEW_LIMIT = 200;
   private static final int MAX_PERSISTED_EVENTS = 80;
@@ -38,7 +41,7 @@ class AgentStreamEventCollector {
     this.eventConsumer = eventConsumer;
   }
 
-  int collect(
+  CollectResult collect(
       StringBuilder sseBuffer,
       StringBuilder deltaPreview,
       StringBuilder assistantText,
@@ -46,12 +49,22 @@ class AgentStreamEventCollector {
       List<StreamEventRecord> events,
       AtomicBoolean sawDoneEvent,
       AtomicBoolean sawErrorEvent) {
+    ArrayDeque<String> protocolEvents = new ArrayDeque<>();
     int count = 0;
     int blockEnd;
     while ((blockEnd = sseBuffer.indexOf("\n\n")) >= 0) {
       String block = sseBuffer.substring(0, blockEnd);
       sseBuffer.delete(0, blockEnd + 2);
       String eventName = sseEventParser.extractEventName(block);
+      String protocolEvent = normalizeOpenAiEventName(block);
+      boolean openAiStream = !sseEventParser.isCustomEvent(block);
+      collectControlEvent(protocolEvent, sawDoneEvent, sawErrorEvent);
+      if (sseEventParser.hasInvalidData(block)) {
+        sawErrorEvent.set(true);
+      }
+      if (protocolEvent != null) {
+        appendProtocolEvent(protocolEvents, protocolEvent, null);
+      }
       collectControlEvent(eventName, sawDoneEvent, sawErrorEvent);
       collectSources(eventName, block, sources);
       collectPersistentEvent(eventName, block, events);
@@ -63,8 +76,35 @@ class AgentStreamEventCollector {
       count++;
       assistantText.append(delta);
       appendDebugPreview(deltaPreview, delta);
+      if (openAiStream) {
+        appendProtocolEvent(protocolEvents, "llm_data", delta);
+      }
     }
-    return count;
+    return new CollectResult(protocolEvents, count);
+  }
+
+  private String normalizeOpenAiEventName(String block) {
+    if (sseEventParser.isOpenAiDone(block)) {
+      return "sys_done";
+    }
+    if (sseEventParser.isOpenAiError(block)) {
+      return "sys_error";
+    }
+    return null;
+  }
+
+  private void appendProtocolEvent(
+      ArrayDeque<String> protocolEvents, String eventName, String delta) {
+    String data = delta == null ? "{}" : "{\"payload\":{\"text\":\"" + escapeJson(delta) + "\"}}";
+    protocolEvents.addLast("event:" + eventName + "\ndata:" + data + "\n\n");
+  }
+
+  private String escapeJson(String value) {
+    return value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\r", "\\r")
+        .replace("\n", "\\n");
   }
 
   private void collectControlEvent(

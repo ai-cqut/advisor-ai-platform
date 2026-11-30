@@ -51,7 +51,7 @@ class AgentStreamEventCollectorTest {
             """);
     List<StreamEventRecord> events = new ArrayList<>();
 
-    int deltaCount =
+    AgentStreamEventCollector.CollectResult collectResult =
         collector.collect(
             buffer,
             new StringBuilder(),
@@ -61,7 +61,8 @@ class AgentStreamEventCollectorTest {
             new AtomicBoolean(),
             new AtomicBoolean());
 
-    assertThat(deltaCount).isEqualTo(1);
+    assertThat(collectResult.deltaCount()).isEqualTo(1);
+    assertThat(collectResult.protocolEvents()).isEmpty();
     assertThat(events).isEmpty();
   }
 

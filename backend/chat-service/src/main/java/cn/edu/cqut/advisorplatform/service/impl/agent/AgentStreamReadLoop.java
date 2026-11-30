@@ -34,23 +34,39 @@ class AgentStreamReadLoop {
         state.sseBuffer().append(chunk);
 
         int before = state.deltaCount().get();
-        state
-            .deltaCount()
-            .addAndGet(
-                streamEventCollector.collect(
-                    state.sseBuffer(),
-                    state.deltaPreview(),
-                    state.assistantText(),
-                    state.sources(),
-                    state.events(),
-                    state.sawDoneEvent(),
-                    state.sawErrorEvent()));
+        String firstEventName = extractFirstEventName(state.sseBuffer());
+        if (!"message".equals(firstEventName)) {
+          ChatStreamProxyResult clientDisconnectedResult =
+              clientWriter.write(
+                  outputStream,
+                  buffer,
+                  read,
+                  state.assistantText(),
+                  state.sources(),
+                  state.events());
+          if (clientDisconnectedResult != null) {
+            return clientDisconnectedResult;
+          }
+        }
+        AgentStreamEventCollector.CollectResult collectResult =
+            streamEventCollector.collect(
+                state.sseBuffer(),
+                state.deltaPreview(),
+                state.assistantText(),
+                state.sources(),
+                state.events(),
+                state.sawDoneEvent(),
+                state.sawErrorEvent());
+        state.deltaCount().addAndGet(collectResult.deltaCount());
         logFirstDelta(state.deltaCount().get(), state.firstDeltaLogged(), before, startAt);
-        ChatStreamProxyResult clientDisconnectedResult =
-            clientWriter.write(
-                outputStream, buffer, read, state.assistantText(), state.sources(), state.events());
-        if (clientDisconnectedResult != null) {
-          return clientDisconnectedResult;
+        String protocolEvent;
+        while ((protocolEvent = collectResult.protocolEvents().poll()) != null) {
+          ChatStreamProxyResult disconnectedResult =
+              clientWriter.writeProtocolEvent(outputStream, protocolEvent);
+          if (disconnectedResult != null) {
+            return new ChatStreamProxyResult(
+                state.assistantText().toString(), state.sources(), state.events());
+          }
         }
       }
     } catch (IOException io) {
@@ -64,6 +80,18 @@ class AgentStreamReadLoop {
 
   String getClientWriterMetricsSummary() {
     return clientWriter.getMetrics().summary();
+  }
+
+  private String extractFirstEventName(StringBuilder sseBuffer) {
+    String text = sseBuffer.toString();
+    int eventStart = text.indexOf("event:");
+    if (eventStart < 0) {
+      return "message";
+    }
+    int eventEnd = text.indexOf('\n', eventStart);
+    return eventEnd < 0
+        ? text.substring(eventStart + 6).trim()
+        : text.substring(eventStart + 6, eventEnd).trim();
   }
 
   private void logFirstDelta(

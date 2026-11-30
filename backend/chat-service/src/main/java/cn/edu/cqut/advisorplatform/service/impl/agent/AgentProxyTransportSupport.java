@@ -27,7 +27,7 @@ class AgentProxyTransportSupport {
             .uri(
                 URI.create(
                     aiGatewayEnabled
-                        ? aiGatewayBaseUrl + "/v1/chat/stream"
+                        ? aiGatewayBaseUrl + "/v1/chat/completions"
                         : agentBaseUrl + "/chat/stream"))
             .version(java.net.http.HttpClient.Version.HTTP_1_1)
             .timeout(java.time.Duration.ofMinutes(10))

@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,6 +25,15 @@ class AgentStreamClientWriter {
 
   private final AgentProxyTransportSupport transportSupport;
   private final StreamTransferMetrics metrics = new StreamTransferMetrics();
+
+  ChatStreamProxyResult writeProtocolEvent(OutputStream outputStream, String protocolEvent)
+      throws IOException {
+    if (outputStream == null || protocolEvent == null || protocolEvent.isBlank()) {
+      return null;
+    }
+    byte[] bytes = protocolEvent.getBytes(StandardCharsets.UTF_8);
+    return write(outputStream, bytes, bytes.length, null, null, null);
+  }
 
   ChatStreamProxyResult write(
       OutputStream outputStream,
@@ -50,7 +60,9 @@ class AgentStreamClientWriter {
           LogTraceUtil.preview(e.getMessage()),
           metrics.summary());
       return new ChatStreamProxyResult(
-          assistantText.toString(), List.copyOf(sources), List.copyOf(events));
+          safeText(assistantText),
+          List.copyOf(safeSources(sources)),
+          List.copyOf(safeEvents(events)));
     } catch (SocketTimeoutException e) {
       // 写入超时，可能是客户端消费过慢
       metrics.recordWriteTimeout();
@@ -68,7 +80,9 @@ class AgentStreamClientWriter {
             LogTraceUtil.preview(io.getMessage()),
             metrics.summary());
         return new ChatStreamProxyResult(
-            assistantText.toString(), List.copyOf(sources), List.copyOf(events));
+            safeText(assistantText),
+            List.copyOf(safeSources(sources)),
+            List.copyOf(safeEvents(events)));
       }
       metrics.recordWriteError();
       log.error(
@@ -82,5 +96,17 @@ class AgentStreamClientWriter {
 
   StreamTransferMetrics getMetrics() {
     return metrics;
+  }
+
+  private String safeText(StringBuilder assistantText) {
+    return assistantText == null ? "" : assistantText.toString();
+  }
+
+  private List<SourceReference> safeSources(List<SourceReference> sources) {
+    return sources == null ? List.of() : sources;
+  }
+
+  private List<StreamEventRecord> safeEvents(List<StreamEventRecord> events) {
+    return events == null ? List.of() : events;
   }
 }
