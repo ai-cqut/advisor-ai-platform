@@ -22,7 +22,7 @@ Advisor AI Platform 是面向高校辅导员业务场景的 AI 平台，提供�
 | `backend/teacher-service` | 教师、课程和授课关系服务 |
 | `backend/check-in-service` | 签到活动、签到记录和异常处理服务 |
 | `backend/feedback-service` | 用户反馈、Issue 与 GitHub 同步服务 |
-| `backend/ai-gateway` | Rust 模型供应商网关，负责 provider 抽象、模型路由、限流和调用治理 |
+| `backend/ai-gateway` | vendored magpie-lite：模型供应商网关，提供 OpenAI 标准协议、多 key 池、模型路由和 fallback |
 | `agent-ts` | 当前主运行时的 TypeScript Agent 控制层，负责 HTTP/SSE 接入、上下文构建、工具编排和运行时胶水 |
 | `agent-core` | Rust Agent 执行核心，负责 OpenAI-compatible 流式请求、SSE 解析、工具调用协议和执行状态机 |
 | `scripts` | 本地启动、联调、压测和配置下发脚本 |
@@ -81,6 +81,10 @@ $env:OPENAI_TIMEOUT_SEC="120"
 $env:AGENT_RUST_CORE_ENABLED="true"
 $env:AGENT_CORE_PATH="<optional-agent-core-exe-path>"
 $env:MEMORY_API_BASE_URL="http://127.0.0.1:8080"
+$env:AI_GATEWAY_MASTER_API_KEY="<ai-gateway-local-token>"
+$env:AI_PROVIDER_API_KEY="<model-provider-api-key>"
+$env:AI_PROVIDER_BASE_URL="<model-provider-base-url>"
+$env:AI_PROVIDER_MODEL="<model-name>"
 ```
 
 ## 启动顺序

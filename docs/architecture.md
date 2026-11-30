@@ -9,7 +9,7 @@
 - Java 业务微服务：负责各业务域的数据、流程、鉴权与审计协作。
 - `agent-ts`：AI 控制层，负责聊天 HTTP/SSE 接入、模型编排、工具编排入口和运行时胶水。
 - `agent-core`：Rust 执行核心，负责 OpenAI-compatible 流式请求、SSE 分片解析、工具调用协议和执行状态机。
-- `backend/ai-gateway`：模型供应商网关，负责面向模型服务的 provider 抽象、模型路由、限流和调用治理。
+- `backend/ai-gateway`：vendored magpie-lite 模型供应商网关，负责 OpenAI 标准协议接入、provider 抽象、多 key 池路由、fallback 和调用治理。
 - 基础设施：PostgreSQL/pgvector、Redis、Kafka、Nacos、Jaeger、Prometheus、Grafana 等提供存储、注册配置、消息、追踪和监控能力。
 
 ## 模块职责
@@ -74,14 +74,21 @@ TypeScript + Rust AI 编排服务，不作为普通业务数据服务使用。`a
 
 ### ai-gateway
 
-Rust 实现的模型供应商网关，职责不同于业务网关 `gateway`。
+`backend/ai-gateway` 内置 vendored magpie-lite，是面向模型供应商的网关，职责不同于业务网关 `gateway`。
 
 主要职责：
 
-- 面向 OpenAI 兼容或其他模型供应商的统一调用抽象。
-- 模型路由、租户/路由/模型级限流。
-- 模型调用审计、token 用量记录和 provider 治理。
-- 为后端或 agent 提供可治理的模型访问入口。
+- 提供 `POST /v1/chat/completions` OpenAI 标准协议；`stream: true` 返回标准 SSE。
+- 面向 OpenAI 兼容及其他模型供应商的统一 provider 抽象。
+- 支持多 key 池、模型路由、fallback 和会话亲和。
+- 在本地 SQLite/JSONL 中记录用量统计，不依赖 Redis 或 PostgreSQL。
+- 除 `GET /health` 外要求本地访问 token；通过 Bearer token 为后端或 agent 提供可治理的模型访问入口。
+
+与原自研实现的差异：
+
+- 不再提供自定义 `/v1/chat/stream` 端点。
+- 健康检查从 `/v1/health` 改为 `/health`。
+- 不再使用 Redis 做限流，不再依赖 PostgreSQL 做用量审计。
 
 ### rag-service
 
