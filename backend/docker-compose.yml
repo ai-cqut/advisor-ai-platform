@@ -101,25 +101,41 @@ services:
       context: ./ai-gateway
       dockerfile: Dockerfile
     container_name: advisor-ai-gateway
+    # magpie-lite 的 provider 保存在 config.toml；token 与 provider key 保存在同目录加密 secrets 文件。
+    # 首次启动时用 AI_GATEWAY_MASTER_API_KEY 初始化本地访问 token；
+    # 后续 provider 可用 `docker compose exec ai-gateway magpie-lite provider add ...` 配置。
     environment:
-      APP_NAME: aigateway
-      HTTP_ADDR: 0.0.0.0:8080
-      MASTER_API_KEY: ${AI_GATEWAY_MASTER_API_KEY:?AI_GATEWAY_MASTER_API_KEY is required}
-      REDIS_ADDR: redis://redis:6379
-      RATE_LIMIT_PER_MIN: 120
-      RATE_LIMIT_TENANT_PER_MIN: 240
-      RATE_LIMIT_ROUTE_PER_MIN: 120
-      RATE_LIMIT_MODEL_PER_MIN: 120
-      RATE_LIMIT_WINDOW_MS: 60000
-      PROVIDER_BASE_URL: ${AI_PROVIDER_BASE_URL:-https://api.openai.com/v1}
-      PROVIDER_API_KEY: ${AI_PROVIDER_API_KEY:-}
-      PROVIDER_MODEL: ${AI_PROVIDER_MODEL:-gpt-4.1-mini}
-      PROVIDER_TIMEOUT_SEC: 60
-    depends_on:
-      redis:
-        condition: service_healthy
+      AI_GATEWAY_MASTER_API_KEY: ${AI_GATEWAY_MASTER_API_KEY:?AI_GATEWAY_MASTER_API_KEY is required}
+      AI_PROVIDER_BASE_URL: ${AI_PROVIDER_BASE_URL:-https://api.openai.com/v1}
+      AI_PROVIDER_API_KEY: ${AI_PROVIDER_API_KEY:-}
+      AI_PROVIDER_MODEL: ${AI_PROVIDER_MODEL:-gpt-4.1-mini}
     ports:
-      - "8090:8080"
+      - "8090:8090"
+    volumes:
+      - ai_gateway_config:/config
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        if [ ! -f /config/config.toml ]; then
+          magpie-lite --config /config/config.toml provider add openai \
+            --base-url "$${AI_PROVIDER_BASE_URL}" \
+            --api-key "$${AI_PROVIDER_API_KEY}" \
+            --models "$${AI_PROVIDER_MODEL}" \
+            --default
+          escaped_token=$$(printf '%s' "$$AI_GATEWAY_MASTER_API_KEY" | sed 's/\\/\\\\/g; s/"/\\"/g')
+          if grep -q '^token = ' /config/config.toml; then
+            sed -i "s/^token = .*/token = \"$$escaped_token\"/" /config/config.toml
+          else
+            printf '\ntoken = "%s"\n' "$$escaped_token" >> /config/config.toml
+          fi
+        fi
+        exec magpie-lite --config /config/config.toml serve --host 0.0.0.0 --port 8090
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8090/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
 
   auth-service:
     build:
@@ -176,7 +192,7 @@ services:
       AGENT_BASE_URL: http://agent-ts:8001
       TRACE_GATEWAY_BASE_URL: http://gateway:8080
       AI_GATEWAY_ENABLED: "false"
-      AI_GATEWAY_BASE_URL: http://ai-gateway:8080
+      AI_GATEWAY_BASE_URL: http://ai-gateway:8090
       AI_GATEWAY_API_KEY: ${AI_GATEWAY_MASTER_API_KEY:?AI_GATEWAY_MASTER_API_KEY is required}
       AI_GATEWAY_MODEL: ${AI_PROVIDER_MODEL:-gpt-4.1-mini}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
@@ -527,7 +543,7 @@ services:
       feedback-service:
         condition: service_started
     ports:
-      - "8080:8080"
+      - "8099:8080"
 
   prometheus:
     image: prom/prometheus:v2.54.1
@@ -609,6 +625,7 @@ services:
 
 volumes:
   backend_pg_data:
+  ai_gateway_config:
   rag_uploads:
   prometheus_data:
   grafana_data:

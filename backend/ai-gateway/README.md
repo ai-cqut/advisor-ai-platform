@@ -1,105 +1,61 @@
-# AIGateway (Rust + 三层架构 + DDD)
+# AI Gateway（magpie-lite vendored）
 
-AIGateway 是面向大模型应用的高并发模型网关与限流计费系统。
+本目录是 [magpie-lite](https://github.com/yetone/magpie) 的 Rust 网关源码 vendored 副本，作为平台统一模型供应商网关使用。包含 `core`、`router`、`gateway`、`store`、`cli` 五个 crate；未复制 React console（`crates/app`）。
 
-当前版本已切换为 Rust 实现，保留核心接口：
-- `GET /v1/health`
-- `POST /v1/chat/completions`
-- `POST /v1/chat/stream`（SSE）
+## 功能简介
 
-### 流式事件格式（`/v1/chat/stream`）
+- 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Gemini generateContent 四种客户端协议，并通过内部 IR 互相翻译。
+- 支持流式 SSE、工具调用、推理内容、图像输入、上游搜索结果等跨协议传递。
+- 通过 `config.toml` 管理多个模型供应商、多 API key、多路由组、故障转移、亲和性调度。
+- 使用本地 SQLite（`magpie.db`）保存请求历史与亲和性，不依赖 PostgreSQL/Redis。
+- 管理 HTTP 接口：`/stats`、`/config`；健康检查：`/health`。
 
-- `event: raw`，`data: <上游原始JSON>`  
-- `event: done`，`data: {"finish_reason":"stop|error"}`  
-- `event: error`，`data: {"message":"..."}`（出现异常时）
+## 端口与启动
 
-## 架构分层
+平台要求网关监听 `127.0.0.1:8090`。启动命令：
 
-- `domain`：领域模型与端口接口（`ChatGateway`、`RateLimiter`）
-- `application`：用例编排（`ChatAppService`）
-- `infrastructure`：外部实现（Axum Router、Redis 限流、Provider）
-- `interfaces`：HTTP Handler 与中间件（鉴权、限流、请求 ID）
-
-依赖方向：`interfaces -> application -> domain`，`infrastructure` 提供实现。
-
-## 领域划分（先定义再实现）
-
-### 核心域（Core Domain）
-
-1. 模型网关编排域（Model Gateway Orchestration）
-- 统一入口
-- 模型路由策略
-- 熔断与降级
-- 请求生命周期编排
-
-2. 配额计费域（Quota & Billing）
-- Token 统计
-- 调用计量
-- 套餐配额与扣费
-- 账单汇总
-
-3. 租户与访问控制域（Tenant Access Control）
-- API Key 管理
-- 应用身份识别
-- 租户隔离
-- 权限模型
-
-### 支撑域（Supporting Domain）
-
-1. 限流与流量治理域（Traffic Governance）
-- 分布式限流
-- 队列削峰
-- 并发控制
-
-2. 可观测与审计域（Observability & Audit）
-- 调用日志
-- Trace 追踪
-- 指标采集
-- 审计记录
-
-3. 提供商适配域（Provider Integration）
-- 多模型提供商对接
-- 协议转换
-- 错误语义映射
-
-### 通用域（Generic Domain）
-
-1. 配置与环境管理（Config）
-2. HTTP 传输与中间件（Web Adapter）
-3. Redis/PostgreSQL 基础访问组件
-4. 统一错误码与响应封装
-5. 启动装配与依赖注入
-
-## 目录
-
-- `src/main.rs`：启动入口
-- `src/bootstrap/*`：依赖装配与服务启动
-- `src/config.rs`：环境配置
-- `src/domain/*`：领域层
-- `src/application/*`：应用层
-- `src/infrastructure/*`：基础设施层
-- `src/interfaces/*`：接口适配层
-- `src/shared/*`：响应工具
-
-## 运行
-
-```bash
-cargo check
-cargo run
+```powershell
+.\target\debug\magpie-lite.exe serve --host 127.0.0.1 --port 8090
 ```
 
-## 环境变量
+生产版本：
 
-参考 `.env.example`：
-- `APP_NAME`
-- `HTTP_ADDR`
-- `MASTER_API_KEY`
-- `REDIS_ADDR`
-- `RATE_LIMIT_PER_MIN`
+```powershell
+.\target\release\magpie-lite.exe serve --host 127.0.0.1 --port 8090
+```
 
-## 下一步建议
+也可在 `config.toml` 设置 `port = 8090`，但项目部署统一使用 CLI 参数，避免依赖本机配置文件内容。`--host` 默认 `127.0.0.1`，`--port` 未指定时使用 `config.toml` 的 `port`（默认 `3426`）。
 
-1. 将网关流式链路升级为真正边读边推（当前为聚合后推送）。
-2. 限流从 INCR+EXPIRE 升级为 Lua 滑动窗口脚本。
-3. 增加 token 统计与计费聚合（PostgreSQL + 异步任务）。
-4. 如需贴合你的习惯，可把 `interfaces/http` 迁移到 `rust-spring` 风格 Controller。
+## 配置方式
+
+默认配置文件位置由系统目录决定；可显式指定：
+
+```powershell
+.\target\debug\magpie-lite.exe --config D:\data\magpie-lite\config.toml serve --host 127.0.0.1 --port 8090
+```
+
+添加 provider 示例：
+
+```powershell
+.\target\debug\magpie-lite.exe provider add deepseek `
+  --base-url https://api.deepseek.com/v1 `
+  --api-key sk-one --api-key sk-two `
+  --models deepseek-chat deepseek-reasoner
+```
+
+首次初始化会生成 `config.toml`，其中 `token` 字段是本地网关访问令牌；请求需使用 `Authorization: Bearer <token>`。provider API key 会保存在本地 secrets 存储中。
+
+## 与原实现的差异
+
+- 移除旧的自定义端点 `/v1/chat/stream`，改用标准 OpenAI 端点 `/v1/chat/completions`。
+- 移除 `MASTER_API_KEY`/`REDIS_ADDR`/PostgreSQL 迁移等旧配置；鉴权改为 magpie-lite 的本地 Bearer token。
+- 管理接口改为 `/stats`、`/config`；健康检查保留 `/health`（无需鉴权）。
+- 使用本地 SQLite 与 TOML 配置，不再包含租户、配额、限流等旧业务模块。
+
+## 构建与测试
+
+```powershell
+cargo build
+cargo test
+cargo fmt --all -- --check
+```
